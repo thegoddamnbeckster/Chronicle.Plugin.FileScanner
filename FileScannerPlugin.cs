@@ -259,12 +259,19 @@ public sealed class FileScannerPlugin : IFileScannerPlugin
         if (!Directory.Exists(path))
             throw new DirectoryNotFoundException($"Scan path does not exist: {path}");
 
-        var searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+        // A folder that cannot be read (System Volume Information at a drive root, a share with one locked-down folder) is skipped,
+        // not allowed to fail the whole scan. Hidden and system files are still included, as before (AttributesToSkip = none).
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = recursive,
+            IgnoreInaccessible    = true,
+            AttributesToSkip      = 0,
+        };
 
         IEnumerable<string> allFiles;
         try
         {
-            allFiles = Directory.EnumerateFiles(path, "*", searchOption)
+            allFiles = Directory.EnumerateFiles(path, "*", options)
                 .Where(f => FileNameParser.IsVideoFile(f) || FileNameParser.IsAudioFile(f))
                 .ToList(); // materialise before parallel to avoid lazy-eval cross-thread issues
         }

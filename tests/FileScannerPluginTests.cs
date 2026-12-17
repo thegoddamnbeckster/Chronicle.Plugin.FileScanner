@@ -131,6 +131,48 @@ public class FileScannerPluginTests
     }
 
     [Fact]
+    public async Task ScanDirectoryAsync_AFolderThatCannotBeRead_IsSkipped_NotAllowedToFailTheScan()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // the denial below uses Windows ACLs
+        using var tmp = new TempDirectory();
+        var locked = Path.Combine(tmp.Path, "System Volume Information");
+        Directory.CreateDirectory(locked);
+        File.WriteAllBytes(Path.Combine(tmp.Path, "movie.mkv"), []);
+        Icacls(locked, "/deny", $"{Environment.UserName}:(OI)(CI)(RD)");
+        try
+        {
+            var results = await new FileScannerPlugin().ScanDirectoryAsync(tmp.Path, recursive: true);
+
+            Assert.Contains(results, r => r.FilePath.EndsWith("movie.mkv"));
+        }
+        finally
+        {
+            Icacls(locked, "/remove:d", Environment.UserName);
+        }
+    }
+
+    [Fact]
+    public async Task ScanDirectoryAsync_HiddenFiles_AreStillScanned()
+    {
+        using var tmp = new TempDirectory();
+        var hidden = Path.Combine(tmp.Path, "hidden.mkv");
+        File.WriteAllBytes(hidden, []);
+        File.SetAttributes(hidden, FileAttributes.Hidden);
+
+        var results = await new FileScannerPlugin().ScanDirectoryAsync(tmp.Path, recursive: false);
+
+        Assert.Contains(results, r => r.FilePath.EndsWith("hidden.mkv"));
+    }
+
+    private static void Icacls(params string[] args)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("icacls", args)
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+    }
+
+    [Fact]
     public async Task ScanDirectoryAsync_ReturnsFilesFromSubdirectoriesWhenRecursive()
     {
         using var tmp = new TempDirectory();
